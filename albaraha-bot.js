@@ -20,19 +20,20 @@
     window.botConfig ||
     {};
 
-  var AVATAR_FILE = '3_تصميم_بدون_عنوان_-removebg-preview.png';
   var CDN_BASE = 'https://cdn.jsdelivr.net/gh/mawahube-hash/albaraha-smart-bot@main/';
+  var RAW_BASE = 'https://raw.githubusercontent.com/mawahube-hash/albaraha-smart-bot/main/';
+  var AVATAR_FILE = 'bot-avatar.png';
 
   var CFG = {
-    workerUrl: '',
-    avatarUrl: CDN_BASE + encodeURIComponent(AVATAR_FILE),
+    workerUrl: '',                       // رابط Cloudflare Worker (ضروري)
+    avatarUrl: CDN_BASE + AVATAR_FILE,
     botName: 'مساعد البراحة',
     welcome: 'مرحباً بك في البراحة للعقارات 👋 كيف أقدر أساعدك؟',
     teaser: 'كيف أقدر أساعدك؟',
     phone: '74400888',
-    right: 16,
-    bottom: 24,
-    avatarWidth: 120,
+    right: 16,                           // px من اليمين
+    bottom: 24,                          // px من الأسفل
+    avatarWidth: 120,                    // عرض الشخصية على الكمبيوتر
     avatarWidthMobile: 84,
     timeoutMs: 30000,
     debug: /[?&]abdebug=1/.test(location.search)
@@ -173,16 +174,26 @@
     img.alt = CFG.botName;
     img.draggable = false;
     img.decoding = 'async';
-    img.onload = function () { console.log(LOG, 'avatar OK', img.naturalWidth + 'x' + img.naturalHeight, CFG.avatarUrl); };
+    img.onload = function () { console.log(LOG, 'avatar OK', img.naturalWidth + 'x' + img.naturalHeight, img.src); };
+    // قائمة روابط احتياطية للصورة: المحدد في الإعدادات ثم jsDelivr ثم GitHub Raw
+    var avatarTries = [CFG.avatarUrl, CDN_BASE + AVATAR_FILE, RAW_BASE + AVATAR_FILE];
+    var tryIdx = 0;
     img.onerror = function () {
-      console.error(LOG, 'avatar FAILED to load:', CFG.avatarUrl, '- check file name/path on jsdelivr');
+      console.error(LOG, 'avatar FAILED to load:', avatarTries[tryIdx]);
+      tryIdx++;
+      if (tryIdx < avatarTries.length) {
+        if (avatarTries[tryIdx] === avatarTries[tryIdx - 1]) { img.onerror(); return; }
+        img.src = avatarTries[tryIdx];
+        return;
+      }
+      console.error(LOG, 'all avatar URLs failed - check that bot-avatar.png exists on branch main');
       launcher.innerHTML = '';
       var fb = document.createElement('span');
       fb.className = 'fallback';
       fb.textContent = 'اسأل البراحة';
       launcher.appendChild(fb);
     };
-    img.src = CFG.avatarUrl;
+    img.src = avatarTries[0];
     launcher.appendChild(img);
 
     function add(text, cls) {
@@ -290,7 +301,7 @@
     if (document.getElementById('albaraha-smart-bot')) return;
     build();
     sweepFloaters();
-    // مراقبة أي عنصر عائم يُضاف لاحقاً
+    // مراقبة أي عنصر عائم يُضاف لاحقاً (يتأخر تحميله بواسطة إضافات أخرى)
     try { new MutationObserver(scheduleSweep).observe(document.body, { childList: true, subtree: true }); } catch (e) {}
     var n = 0, iv = setInterval(function () { sweepFloaters(); if (++n > 20) clearInterval(iv); }, 1000);
     window.addEventListener('resize', scheduleSweep);
