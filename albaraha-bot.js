@@ -6,6 +6,11 @@
     cfg.welcomeMessage ||
     "أهلاً بك في البراحة للعقارات. كيف يمكنني مساعدتك اليوم في البحث عن عقار أو تسجيل طلبك؟";
 
+  const avatarUrl =
+    cfg.avatarUrl ||
+    "https://raw.githubusercontent.com/mawahube-hash/albaraha-smart-bot/main/" +
+      encodeURIComponent("تصميم_بدون_عنوان_3-removebg-preview.png");
+
   // إخفاء أزرار الواتساب العائمة الشائعة ليحل البوت الذكي محلها
   function hideFloatingWhatsApp() {
     const selectors = [
@@ -51,14 +56,15 @@
   }
 
   async function askQwen(userText) {
-    if (cfg.qwenEndpoint && cfg.qwenApiKey) {
+    if (cfg.qwenEndpoint) {
       try {
+        const headers = { "Content-Type": "application/json" };
+        if (cfg.qwenApiKey) {
+          headers.Authorization = `Bearer ${cfg.qwenApiKey}`;
+        }
         const res = await fetch(cfg.qwenEndpoint, {
           method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            Authorization: `Bearer ${cfg.qwenApiKey}`
-          },
+          headers,
           body: JSON.stringify({
             model: cfg.qwenModel || "qwen-plus",
             messages: [
@@ -93,24 +99,40 @@
       <style>
         #albaraha-smart-bot-root {
           position: fixed;
-          bottom: 22px;
-          left: 22px;
+          bottom: 18px;
+          right: 18px;
+          left: auto;
           z-index: 999999;
           font-family: "Tajawal", system-ui, -apple-system, sans-serif;
+          display: flex;
+          flex-direction: column;
+          align-items: flex-end;
         }
         #albaraha-toggle-btn {
-          width: 58px;
-          height: 58px;
-          border-radius: 50%;
+          background: transparent;
+          background-color: transparent;
           border: none;
-          background: #111827;
-          color: #ffffff;
-          box-shadow: 0 10px 25px rgba(0, 0, 0, 0.25);
+          outline: none;
+          box-shadow: none;
+          border-radius: 0;
+          padding: 0;
+          margin: 0;
           cursor: pointer;
-          display: flex;
+          display: inline-flex;
           align-items: center;
           justify-content: center;
-          font-size: 24px;
+          line-height: 0;
+        }
+        #albaraha-toggle-img {
+          height: 110px;
+          width: auto;
+          max-width: none;
+          display: block;
+          border: none;
+          border-radius: 0;
+          background: transparent;
+          box-shadow: none;
+          object-fit: contain;
         }
         #albaraha-chat-panel {
           display: none;
@@ -123,7 +145,7 @@
           box-shadow: 0 16px 40px rgba(0, 0, 0, 0.25);
           overflow: hidden;
           flex-direction: column;
-          margin-bottom: 12px;
+          margin-bottom: 10px;
           border: 1px solid #e5e7eb;
         }
         #albaraha-chat-panel.open {
@@ -207,7 +229,9 @@
           <button id="albaraha-chat-send" type="submit">إرسال</button>
         </form>
       </div>
-      <button id="albaraha-toggle-btn" type="button" aria-label="فتح المساعد الذكي">💬</button>
+      <button id="albaraha-toggle-btn" type="button" aria-label="فتح المساعد الذكي">
+        <img id="albaraha-toggle-img" src="${avatarUrl}" alt="${brandName}" />
+      </button>
     `;
 
     document.body.appendChild(root);
