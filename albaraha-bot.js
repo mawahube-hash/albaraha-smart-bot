@@ -32,7 +32,7 @@
     teaser: 'كيف أقدر أساعدك؟',
     phone: '74400888',
     right: 16,                           // px من اليمين
-    bottom: 24,                          // px من الأسفل
+    bottom: 24,                          // px من الأسفل (ارفعها إذا غطّى شيءٌ آخر الزاوية)
     avatarWidth: 120,                    // عرض الشخصية على الكمبيوتر
     avatarWidthMobile: 84,
     timeoutMs: 30000,
@@ -131,4 +131,182 @@
     '.usr{background:#b9a97f;color:#1b1b1b;align-self:flex-end}',
     '.err{background:#fdecea;color:#8a1f11;align-self:flex-start;border:1px solid #f3c2bc}',
     '.typing{opacity:.7}',
-    '.form{display:flex;gap:8px;padding:10
+    '.form{display:flex;gap:8px;padding:10px;background:#fff;border-top:1px solid #e6e1d2}',
+    '.inp{flex:1;border:1px solid #d6d0bd;border-radius:8px;padding:10px 12px;font-size:14px;direction:rtl;outline:none;background:#fff;color:#1b1b1b}',
+    '.inp:focus{border-color:#b9a97f}',
+    '.send{all:unset;cursor:pointer;background:#2a2a2a;color:#fff;padding:0 16px;border-radius:8px;font-size:14px;display:flex;align-items:center}',
+    '.send[disabled]{opacity:.5;cursor:default}',
+    '@keyframes pop{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}',
+    '@media(max-width:600px){.launcher img{width:' + CFG.avatarWidthMobile + 'px}}',
+    '@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}'
+  ].join('\n');
+
+  var history = [];
+  var busy = false;
+
+  function build() {
+    host = document.createElement('div');
+    host.id = 'albaraha-smart-bot';
+    host.setAttribute('data-no-optimize', '1');
+    host.style.cssText = 'all:initial;position:fixed;right:0;bottom:0;z-index:2147483000;';
+    var root = host.attachShadow ? host.attachShadow({ mode: 'open' }) : host;
+
+    root.innerHTML =
+      '<style>' + CSS + '</style>' +
+      '<div class="root">' +
+        '<div class="panel" role="dialog" aria-label="' + CFG.botName + '">' +
+          '<div class="head"><div><b>' + CFG.botName + '</b><small>البراحة للعقارات - قطر</small></div>' +
+          '<button class="x" aria-label="إغلاق" type="button">&times;</button></div>' +
+          '<div class="msgs" aria-live="polite"></div>' +
+          '<div class="form"><input class="inp" type="text" placeholder="اكتب سؤالك هنا..." autocomplete="off">' +
+          '<button class="send" type="button">إرسال</button></div>' +
+        '</div>' +
+        '<div class="teaser" style="display:none"></div>' +
+        '<button class="launcher" type="button" aria-label="فتح المحادثة مع ' + CFG.botName + '"></button>' +
+      '</div>';
+
+    var $ = function (s) { return root.querySelector(s); };
+    var panel = $('.panel'), msgs = $('.msgs'), inp = $('.inp'), send = $('.send');
+    var launcher = $('.launcher'), teaser = $('.teaser');
+
+    // الصورة
+    var img = new Image();
+    img.alt = CFG.botName;
+    img.draggable = false;
+    img.decoding = 'async';
+    img.onload = function () { console.log(LOG, 'avatar OK', img.naturalWidth + 'x' + img.naturalHeight, img.src); };
+    // قائمة روابط احتياطية للصورة: المحدد في الإعدادات ثم jsDelivr ثم GitHub Raw
+    var avatarTries = [CFG.avatarUrl, CDN_BASE + AVATAR_FILE, RAW_BASE + AVATAR_FILE];
+    var tryIdx = 0;
+    img.onerror = function () {
+      console.error(LOG, 'avatar FAILED to load:', avatarTries[tryIdx]);
+      tryIdx++;
+      if (tryIdx < avatarTries.length) {
+        if (avatarTries[tryIdx] === avatarTries[tryIdx - 1]) { img.onerror(); return; }
+        img.src = avatarTries[tryIdx];
+        return;
+      }
+      console.error(LOG, 'all avatar URLs failed - check that bot-avatar.png exists on branch main');
+      launcher.innerHTML = '';
+      var fb = document.createElement('span');
+      fb.className = 'fallback';
+      fb.textContent = 'اسأل البراحة';
+      launcher.appendChild(fb);
+    };
+    img.src = avatarTries[0];
+    launcher.appendChild(img);
+
+    function add(text, cls) {
+      var d = document.createElement('div');
+      d.className = 'm ' + cls;
+      d.textContent = text;
+      msgs.appendChild(d);
+      msgs.scrollTop = msgs.scrollHeight;
+      return d;
+    }
+
+    function open() {
+      panel.classList.add('open');
+      teaser.style.display = 'none';
+      if (!msgs.children.length) add(CFG.welcome, 'bot');
+      setTimeout(function () { inp.focus(); }, 50);
+    }
+    function close() { panel.classList.remove('open'); }
+
+    launcher.addEventListener('click', function () { panel.classList.contains('open') ? close() : open(); });
+    $('.x').addEventListener('click', close);
+    teaser.addEventListener('click', open);
+
+    setTimeout(function () {
+      if (!panel.classList.contains('open') && CFG.teaser) {
+        teaser.textContent = CFG.teaser;
+        teaser.style.display = 'block';
+        setTimeout(function () { teaser.style.display = 'none'; }, 9000);
+      }
+    }, 3500);
+
+    function extractReply(d) {
+      if (!d) return '';
+      if (typeof d === 'string') return d;
+      return d.reply || d.answer || d.response || d.text || d.message ||
+        (d.choices && d.choices[0] && (d.choices[0].message ? d.choices[0].message.content : d.choices[0].text)) ||
+        (d.output && (d.output.text || (d.output.choices && d.output.choices[0] && d.output.choices[0].message && d.output.choices[0].message.content))) || '';
+    }
+
+    function ask() {
+      var text = inp.value.trim();
+      if (!text || busy) return;
+      if (!CFG.workerUrl) { add('لم يتم ضبط رابط الخادم (workerUrl).', 'err'); return; }
+      inp.value = '';
+      add(text, 'usr');
+      history.push({ role: 'user', content: text });
+      busy = true; send.disabled = true;
+      var wait = add('...', 'bot typing');
+
+      var ctrl = window.AbortController ? new AbortController() : null;
+      var t = setTimeout(function () { if (ctrl) ctrl.abort(); }, CFG.timeoutMs);
+
+      fetch(CFG.workerUrl, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ message: text, messages: history.slice(-12), page: location.href }),
+        signal: ctrl ? ctrl.signal : undefined
+      })
+        .then(function (r) {
+          return r.text().then(function (body) {
+            var data; try { data = JSON.parse(body); } catch (e) { data = body; }
+            if (!r.ok) throw new Error('HTTP ' + r.status + ' ' + (typeof data === 'string' ? data : JSON.stringify(data)).slice(0, 300));
+            return data;
+          });
+        })
+        .then(function (data) {
+          var reply = String(extractReply(data) || '').trim();
+          if (!reply) throw new Error('empty reply: ' + JSON.stringify(data).slice(0, 300));
+          wait.remove();
+          add(reply, 'bot');
+          history.push({ role: 'assistant', content: reply });
+        })
+        .catch(function (e) {
+          console.error(LOG, 'worker request failed:', e);
+          wait.remove();
+          add('تعذّر الاتصال بالمساعد حالياً. تواصل معنا مباشرة على ' + CFG.phone + '.', 'err');
+        })
+        .then(function () { clearTimeout(t); busy = false; send.disabled = false; inp.focus(); });
+    }
+
+    send.addEventListener('click', ask);
+    inp.addEventListener('keydown', function (e) { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); ask(); } });
+
+    document.body.appendChild(host);
+
+    // واجهة للاختبار من Console
+    window.AlbarahaBot = {
+      version: VERSION,
+      config: CFG,
+      open: open,
+      close: close,
+      sweep: sweepFloaters,
+      ping: function (msg) {
+        return fetch(CFG.workerUrl, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ message: msg || 'مرحبا', messages: [{ role: 'user', content: msg || 'مرحبا' }] })
+        }).then(function (r) { return r.text().then(function (b) { console.log(LOG, 'ping status', r.status, b); return b; }); })
+          .catch(function (e) { console.error(LOG, 'ping failed', e); });
+      }
+    };
+  }
+
+  function start() {
+    if (document.getElementById('albaraha-smart-bot')) return;
+    build();
+    sweepFloaters();
+    // مراقبة أي عنصر عائم يُضاف لاحقاً (يتأخر تحميله بواسطة إضافات أخرى)
+    try { new MutationObserver(scheduleSweep).observe(document.body, { childList: true, subtree: true }); } catch (e) {}
+    var n = 0, iv = setInterval(function () { sweepFloaters(); if (++n > 20) clearInterval(iv); }, 1000);
+    window.addEventListener('resize', scheduleSweep);
+  }
+
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start);
+  else start();
+})();
